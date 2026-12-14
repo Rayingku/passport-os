@@ -96,6 +96,20 @@ face::Palette face_palette() {
     p.blush = classic ? UI_ACCENT : theme == UI_THEME_NEON ? UI_SECONDARY : UI_DANGER;
     p.tear = classic ? UI_TEXT : (theme == UI_THEME_PLAYFUL || theme == UI_THEME_STUDIO) ? UI_SECONDARY : 0x8FC7EF;
     p.warn = UI_WARNING;
+    // Character portrait colours. Classic stays monochrome green; the other
+    // themes keep a warm skin tone so the face reads against the dark page.
+    switch (theme) {
+    case UI_THEME_CLASSIC:
+        p.skin = 0x7FBF95; p.hair = 0x1E4A32; p.cloth = UI_SURFACE_ALT; break;
+    case UI_THEME_PLAYFUL:
+        p.skin = 0xF2C7A2; p.hair = 0x3B3230; p.cloth = UI_SURFACE_ALT; break;
+    case UI_THEME_NEON:
+        p.skin = 0xF0C7A5; p.hair = 0x241F33; p.cloth = UI_SURFACE_ALT; break;
+    case UI_THEME_STUDIO:
+        p.skin = 0xE6C3A2; p.hair = 0x343C55; p.cloth = 0x3F4C66; break;
+    default:
+        p.skin = 0xE7C39E; p.hair = 0x33383A; p.cloth = UI_SURFACE_ALT; break;
+    }
     if (theme == UI_THEME_STUDIO) {
         p.wave_mid = UI_SECONDARY;
         p.wave_alt = UI_SUCCESS;

@@ -1,5 +1,5 @@
-// Xiaozhi companion face: capsule eyes that blink, glance and change shape
-// with the conversation state and the server's llm.emotion.
+// Xiaozhi companion portrait: a pixel character bust whose eyes blink, glance
+// and change shape with the conversation state and the server's llm.emotion.
 //
 // Pure drawing + a small frame animator. No retained LVGL objects, images or
 // heap of its own: the caller owns one LVGL timer and invalidates its two
@@ -23,16 +23,19 @@ enum class Mood : uint8_t {
 Mood mood_from_emotion(const char *emotion);
 
 struct Palette {
-    uint32_t shell;   // head
-    uint32_t edge;    // head outline, ears, shadow
-    uint32_t screen;  // face visor behind the eyes
-    uint32_t eye;     // eyes and mouth
+    uint32_t shell;   // panel / fallback bust surface
+    uint32_t edge;    // outline, hair fallback, headset and shadow
+    uint32_t screen;  // portrait frame and mouth cavity
+    uint32_t eye;     // eyes, mouth, glow accents
     uint32_t glint;   // eye highlights
     uint32_t blush;   // cheeks, hearts, tongue
     uint32_t tear;    // tears, sweat, listening light
     uint32_t warn;    // thinking light and bubbles
     uint32_t wave_mid = 0;  // optional multi-color waveform accents (0 = c.eye)
     uint32_t wave_alt = 0;
+    uint32_t skin = 0;   // 0 = c.shell
+    uint32_t hair = 0;   // 0 = c.edge
+    uint32_t cloth = 0;  // 0 = c.shell
 };
 
 struct Pose {

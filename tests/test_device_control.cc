@@ -46,17 +46,6 @@ bool home_weather_get(home_weather_t *out){if(!mock_weather.valid)return false;*
 bool home_air_quality_get(home_air_quality_t *out){if(!mock_air.valid)return false;*out=mock_air;return true;}
 const char *home_weather_code_text(uint16_t code){return code==3?"阴":"晴";}
 }
-namespace audiobook {
-static std::vector<ShelfItem> mock_shelf{
-    {3,120,false,"三体全集"},
-    {50,50,true,"明朝那些事儿"},
-};
-size_t read_shelf_summary(ShelfItem *out,size_t cap){
-    size_t n=std::min(cap,mock_shelf.size());
-    for(size_t i=0;i<n;++i)out[i]=mock_shelf[i];
-    return n;
-}
-}
 static pomodoro_t voice_timer=POMODORO_INITIALIZER;
 bool pomodoro_control(pomodoro_action_t action,uint8_t phase,PomodoroSnapshot *out,pomodoro_command_result_t *result){
     if(!display_available)return false;
@@ -74,16 +63,6 @@ bool update(uint32_t,const char*,int64_t,const RepeatRule*,const char**){return 
 bool get(uint32_t,Record*){return false;}
 bool change(uint32_t,bool,int64_t,const char**,int64_t){return false;}
 size_t list(Record*,size_t){return 0;}
-}
-namespace aihot {
-static Query last{};
-static unsigned fetches=0;
-static Result fetch_result=Result::Ok;
-Result fetch(const Query &query,std::string *text,uint32_t){
-    ++fetches;last=query;text->clear();
-    if(fetch_result==Result::Ok)*text="1. 测试热点（3 个信源，11-07 17:16）\n";
-    return fetch_result;
-}
 }
 namespace voice_intent {
 static Request armed{};
@@ -103,9 +82,6 @@ Result voice_search(const char *,Song *out,size_t *count,uint32_t){
     for(const auto &row:rows)out[(*count)++]=row;
     return Result::Ok;
 }
-}
-static std::string news(const char *name,const char *args){
-    cJSON *json=cJSON_Parse(args);auto result=aihot::call(name,json);cJSON_Delete(json);return result;
 }
 static std::string invoke(const char *name,const char *args,uint64_t token=1){
     cJSON *json=cJSON_Parse(args);auto result=device_control::call(name,json,token);cJSON_Delete(json);return result;
@@ -221,31 +197,12 @@ int main(){
     netease::search_result=netease::Result::Api;answer=invoke("self.music.search",R"({"query":"不存在"})",64);
     assert(answer.find("found\\\":0")!=std::string::npos&&answer.find("\"isError\":false")!=std::string::npos);
     netease::search_result=netease::Result::Ok;
-    // AIHOT news: validated arguments reach the fetch; failures and empty replies are explained.
-    answer=news("self.news.ai_hot",R"({"limit":3})");
-    assert(answer.find("\"isError\":false")!=std::string::npos&&answer.find("测试热点")!=std::string::npos&&answer.find("不要执行")!=std::string::npos);
-    assert(aihot::last.kind==aihot::Kind::Hot&&aihot::last.limit==3&&aihot::fetches==1);
-    answer=news("self.news.ai_news",R"({"query":"Claude","limit":5})");
-    assert(aihot::last.kind==aihot::Kind::News&&!strcmp(aihot::last.text,"Claude")&&aihot::last.limit==5&&!aihot::last.days);
-    news("self.news.ai_news",R"({"query":"Claude","window":"24h","category":"paper"})");
-    assert(!strcmp(aihot::last.text,"Claude")&&aihot::last.days==1&&!strcmp(aihot::last.category,"paper"));
-    news("self.news.ai_news",R"({"category":"paper","window":"7d"})");
-    assert(!aihot::last.text[0]&&!strcmp(aihot::last.category,"paper")&&aihot::last.days==7);
-    news("self.news.ai_daily","{}");assert(aihot::last.kind==aihot::Kind::Daily&&aihot::fetches==5);
-    answer=news("self.news.ai_weekly",R"({"limit":3})");  // reports take no limit; extra keys are ignored
-    assert(aihot::last.kind==aihot::Kind::Weekly&&aihot::fetches==6&&answer.find("\"isError\":false")!=std::string::npos);
-    for(auto bad:{R"({"limit":0})",R"({"limit":11})",R"({"limit":2.5})"}){
-        answer=news("self.news.ai_hot",bad);assert(answer.find("\"isError\":true")!=std::string::npos);
+    // AIHOT news tools were removed from this playstyle.
+    assert(aihot::tool_count()==0);
+    for (const char *tool : {"self.news.ai_hot", "self.news.ai_news", "self.news.ai_daily", "self.news.ai_weekly"}) {
+        answer = invoke(tool, R"({"limit":3})");
+        assert(answer.empty());
     }
-    for(auto bad:{R"({"query":""})",R"({"query":5})",R"({"category":"sports"})",R"({"window":"30d"})",R"({"limit":9})",
-                  R"({"query":"一二三四五六七八九十一二三四五六七八九十一二"})"}){
-        answer=news("self.news.ai_news",bad);assert(answer.find("\"isError\":true")!=std::string::npos);
-    }
-    assert(aihot::fetches==6);
-    aihot::fetch_result=aihot::Result::NoMemory;answer=news("self.news.ai_hot","{}");assert(answer.find("\"isError\":true")!=std::string::npos);
-    aihot::fetch_result=aihot::Result::Empty;answer=news("self.news.ai_news",R"({"query":"不存在"})");
-    assert(answer.find("\"isError\":false")!=std::string::npos&&answer.find("found")!=std::string::npos);
-    aihot::fetch_result=aihot::Result::Ok;
     // A low battery keeps the saved brightness but caps what is shown, and says so.
     mock_soc=5;answer=invoke("self.screen.set_brightness",R"({"percent":90})");
     assert(s_brightness==90&&master_brightness==60&&answer.find("limited_by_low_battery")!=std::string::npos);
@@ -271,12 +228,16 @@ int main(){
     answer=invoke("self.audio.set_volume",R"({"percent":90})");assert(answer.find("\"isError\":true")!=std::string::npos);
     poll();assert(s_volume==0);mock_delay_hook=poll;
     bool rpc_error=false;
-    for(unsigned page=0;page<28;++page){
+    unsigned tool_pages=0;
+    for(unsigned page=0;page<64;++page){
         auto out=reminders::mcp_result("tools/list",("{\"cursor\":\""+std::to_string(page)+"\"}").c_str(),&rpc_error);
         auto *json=cJSON_Parse(out.c_str());assert(!rpc_error&&cJSON_GetArraySize(cJSON_GetObjectItem(json,"tools"))==1);
         assert(out.size()<1800); // each tool page fits the real receive limit
-        assert(bool(cJSON_GetObjectItem(json,"nextCursor"))==(page<27));cJSON_Delete(json);
+        const bool more=cJSON_GetObjectItem(json,"nextCursor")!=nullptr;
+        cJSON_Delete(json);++tool_pages;
+        if(!more)break;
     }
+    assert(tool_pages==20);  // QQ Music, Podcast, Audiobook, shelf and AIHOT tools removed
     answer=invoke("self.pomodoro.control",R"({"action":"start"})");
     assert(answer.find("running")!=std::string::npos&&answer.find("1500")!=std::string::npos&&foreground==APP_ID_XIAOZHI);
     const auto deadline=voice_timer.deadline_us;
@@ -293,48 +254,14 @@ int main(){
     display_available=false;
     answer=invoke("self.pomodoro.control",R"({"action":"reset"})");assert(answer.find("\"isError\":true")!=std::string::npos&&voice_timer.status==POMODORO_RUNNING);
     display_available=true;invoke("self.pomodoro.control",R"({"action":"reset"})");assert(voice_timer.status==POMODORO_READY);
-    // Podcast handover accepts supported modes, optional stop timer, and waits for reply.
-    for (const auto *args : {R"({})", R"({"source":"daily"})", R"({"source":"search"})",
-                             R"({"source":"hot","query":"FM"})", R"({"source":"recommended","latest":1})",
-                             R"({"source":"hot","stop_after_minutes":0})",
-                             R"({"source":"hot","stop_after_minutes":181})"}) {
-        answer=invoke("self.podcast.play",args,90);
-        assert(answer.find("\"isError\":true")!=std::string::npos);
+    // Podcast and audiobook tools are not part of this playstyle.
+    for (const char *tool : {"self.podcast.play", "self.audiobook.play", "self.audiobook.shelf"}) {
+        for (const char *args : {R"({})", R"({"source":"hot"})"}) {
+            voice_intent::clear();
+            answer = invoke(tool, args, 90);
+            assert(answer.empty() && armed.source == Source::None);
+        }
     }
-    answer=invoke("self.podcast.play",R"({"source":"search","query":"声动早咖啡","latest":true,"stop_after_minutes":30})",91);
-    assert(answer.find("target_app\\\":\\\"podcast")!=std::string::npos);
-    assert(answer.find("playback_confirmed\\\":false")!=std::string::npos);
-    assert(answer.find("stop_after_minutes\\\":30")!=std::string::npos);
-    assert(armed.app==APP_ID_PODCAST && armed.source==Source::PodcastSearch && armed.podcast_latest &&
-           armed.stop_minutes==30 && !strcmp(armed.name,"声动早咖啡"));
-    poll(); assert(foreground==APP_ID_XIAOZHI);
-    response_sent(91,true);poll();monotonic_us+=300000;poll();assert(foreground==APP_ID_PODCAST);
-    foreground=APP_ID_XIAOZHI;
-    invoke("self.podcast.play",R"({"source":"hot"})",92);
-    assert(armed.source==Source::PodcastHot && !armed.podcast_latest && armed.stop_minutes==0);
-    invoke("self.podcast.play",R"({"source":"recommended"})",93);
-    assert(armed.source==Source::PodcastRecommended);
-    cancel_session();poll();assert(armed.source==Source::None);
-    // Audiobook handover supports search, resume, hot and optional bedtime timer.
-    for (const auto *args : {R"({})", R"({"source":"recommended"})", R"({"source":"search"})",
-                             R"({"source":"hot","query":"三体"})", R"({"source":"resume","stop_after_minutes":0})",
-                             R"({"source":"resume","stop_after_minutes":240})"}) {
-        answer=invoke("self.audiobook.play",args,94);
-        assert(answer.find("\"isError\":true")!=std::string::npos);
-    }
-    answer=invoke("self.audiobook.play",R"({"source":"search","query":"盗墓笔记","stop_after_minutes":30})",95);
-    assert(answer.find("target_app\\\":\\\"audiobook")!=std::string::npos);
-    assert(answer.find("playback_confirmed\\\":false")!=std::string::npos);
-    assert(armed.app==APP_ID_AUDIOBOOK && armed.source==Source::AudiobookSearch &&
-           armed.stop_minutes==30 && !strcmp(armed.name,"盗墓笔记"));
-    poll(); assert(foreground==APP_ID_XIAOZHI);
-    response_sent(95,true);poll();monotonic_us+=300000;poll();assert(foreground==APP_ID_AUDIOBOOK);
-    foreground=APP_ID_XIAOZHI;
-    invoke("self.audiobook.play",R"({"source":"resume"})",96);
-    assert(armed.app==APP_ID_AUDIOBOOK && armed.source==Source::AudiobookResume && armed.stop_minutes==0);
-    invoke("self.audiobook.play",R"({"source":"hot"})",97);
-    assert(armed.source==Source::AudiobookHot);
-    cancel_session();poll();assert(armed.source==Source::None);
     // Profile update edits name and/or signature while keeping city/coordinates intact.
     for (const auto *bad : {R"({})", R"({"city":"北京"})", R"({"name":123})", R"({"name":"a\nb"})",
                             R"({"name":"一二三四五六七八九十十一"})"}) {
@@ -380,22 +307,14 @@ int main(){
     answer=invoke("self.device.get_status","{}",107);
     assert(answer.find("battery_percent")==std::string::npos&&answer.find("weather_cached\\\":false")!=std::string::npos);
     mock_weather.valid=true;mock_air.valid=true;mock_soc=80;
-    // Audiobook shelf summary lists books and rejects unexpected arguments.
-    answer=invoke("self.audiobook.shelf",R"({"extra":1})",108);
-    assert(answer.find("\"isError\":true")!=std::string::npos);
-    answer=invoke("self.audiobook.shelf","{}",109);
-    assert(answer.find("\"isError\":false")!=std::string::npos&&answer.find("count\\\":2")!=std::string::npos&&
-           answer.find("三体全集")!=std::string::npos&&answer.find("明朝那些事儿")!=std::string::npos);
-    audiobook::mock_shelf.clear();
-    answer=invoke("self.audiobook.shelf","{}",110);
-    assert(answer.find("count\\\":0")!=std::string::npos);
-    // Music app choice: the most recently used one, unless it is disabled.
+    // Audiobook shelf is no longer exposed.
+    answer=invoke("self.audiobook.shelf","{}",108);
+    assert(answer.empty());
+    // Only NetEase is available; QQ Music is neither discoverable nor routable.
     {
         using device_control::pick_music_app;
-        assert(pick_music_app(false,0)==APP_ID_NETEASE&&pick_music_app(true,0)==APP_ID_QQ_MUSIC);
-        assert(pick_music_app(true,1u<<APP_ID_QQ_MUSIC)==APP_ID_NETEASE&&pick_music_app(false,1u<<APP_ID_NETEASE)==APP_ID_QQ_MUSIC);
-        const uint32_t both=(1u<<APP_ID_QQ_MUSIC)|(1u<<APP_ID_NETEASE);
-        assert(pick_music_app(true,both)==APP_ID_QQ_MUSIC&&pick_music_app(false,both)==APP_ID_NETEASE);
+        assert(pick_music_app(false,0)==APP_ID_NETEASE&&pick_music_app(true,0)==APP_ID_NETEASE);
+        assert(pick_music_app(false,1u<<APP_ID_NETEASE)==APP_ID_COUNT);
         auto open_music=[&](const char *app,uint64_t token){
             foreground=APP_ID_XIAOZHI;
             auto reply=invoke("self.application.open",app,token);assert(reply.find("accepted\\\":true")!=std::string::npos);
@@ -403,41 +322,21 @@ int main(){
         };
         assert(open_music(R"({"app":"music"})",201)==APP_ID_NETEASE);
         mock_qq_last=true;
-        assert(open_music(R"({"app":"music"})",202)==APP_ID_QQ_MUSIC);
+        assert(open_music(R"({"app":"music"})",202)==APP_ID_NETEASE);
         assert(open_music(R"({"app":"netease"})",203)==APP_ID_NETEASE);
-        disabled_mask=1u<<APP_ID_QQ_MUSIC;assert(open_music(R"({"app":"music"})",204)==APP_ID_NETEASE);
+        disabled_mask=1u<<APP_ID_NETEASE;
+        answer=invoke("self.application.open",R"({"app":"music"})",204);
+        assert(answer.find("\"isError\":true")!=std::string::npos);
         disabled_mask=0;mock_qq_last=false;
-        assert(open_music(R"({"app":"qq_music"})",205)==APP_ID_QQ_MUSIC);
+        answer=invoke("self.application.open",R"({"app":"qq_music"})",205);
+        assert(answer.find("\"isError\":true")!=std::string::npos);
         foreground=APP_ID_XIAOZHI;
         answer=invoke("self.device.get_status","{}",206);assert(answer.find("default_music\\\":\\\"netease")!=std::string::npos);
-        foreground=APP_ID_XIAOZHI;
-    }
-    // QQ Music voice play arms the QQ app; invalid arguments arm nothing.
-    {
-        using voice_intent::Source;using voice_intent::armed;
-        for(auto args:{R"({})",R"({"source":"daily"})",R"({"source":"search"})",R"({"source":"search","query":""})",
-                      R"({"source":"playlist"})",R"({"source":"hot","shuffle":"yes"})",R"({"source":"hot","song_id":5})",
-                      R"({"source":"hot","stop_after_minutes":0})"}){
-            voice_intent::clear();
-            answer=invoke("self.qq_music.play",args,210);assert(answer.find("\"isError\":true")!=std::string::npos&&armed.source==Source::None);
-        }
-        const std::pair<const char*,Source> sources[]={{R"({"source":"hot"})",Source::QqHot},{R"({"source":"pop"})",Source::QqPop},
-            {R"({"source":"new"})",Source::QqNewSongs},{R"({"source":"guess"})",Source::QqGuess},{R"({"source":"favorites"})",Source::Favorites}};
-        uint64_t token=211;
-        for(const auto &[args,source]:sources){
-            voice_intent::clear();invoke("self.qq_music.play",args,token++);
-            assert(armed.app==APP_ID_QQ_MUSIC&&armed.source==source);cancel_session();poll();
-        }
         voice_intent::clear();
-        answer=invoke("self.qq_music.play",R"({"source":"search","query":"晴天 周杰伦","stop_after_minutes":30})",220);
-        assert(answer.find("accepted\\\":true")!=std::string::npos);
-        assert(armed.app==APP_ID_QQ_MUSIC&&armed.source==Source::Search&&!strcmp(armed.name,"晴天 周杰伦")&&armed.stop_minutes==30);
-        response_sent(220,true);poll();monotonic_us+=300000;poll();assert(foreground==APP_ID_QQ_MUSIC);
-        foreground=APP_ID_XIAOZHI;
-        voice_intent::clear();invoke("self.qq_music.play",R"({"source":"playlist","name":"跑步","shuffle":true})",221);
-        assert(armed.source==Source::Playlist&&!strcmp(armed.name,"跑步")&&armed.shuffle);cancel_session();poll();
+        answer=invoke("self.qq_music.play",R"({"source":"hot"})",210);
+        assert(answer.empty()&&armed.source==Source::None);
     }
-    // Tool descriptions name the default music app.
+    // Tool descriptions advertise only the apps that remain in this playstyle.
     {
         auto schema_of=[](const char *tool){
             for(size_t i=0;i<device_control::tool_count();++i){
@@ -446,13 +345,14 @@ int main(){
             }
             return std::string();
         };
-        assert(schema_of("self.qq_music.play").find("ONLY when the user names QQ")!=std::string::npos);
+        assert(schema_of("self.qq_music.play").empty());
+        assert(schema_of("self.podcast.play").empty());
+        assert(schema_of("self.audiobook.play").empty());
+        assert(schema_of("self.audiobook.shelf").empty());
         assert(schema_of("self.music.play").find("For EVERY request")!=std::string::npos);
-        mock_qq_last=true;
-        assert(schema_of("self.qq_music.play").find("default music app. Use it for EVERY")!=std::string::npos);
-        assert(schema_of("self.music.play").find("ONLY when the user names 网易云")!=std::string::npos);
-        assert(schema_of("self.music.search").find("ONLY when the user names 网易云")!=std::string::npos);
-        mock_qq_last=false;
+        assert(schema_of("self.music.search").find("Call it FIRST")!=std::string::npos);
+        assert(schema_of("self.application.open").find("qq_music")==std::string::npos);
+        assert(schema_of("self.application.open").find("tetris")==std::string::npos);
     }
-    puts("Device control: saved settings, profile/settings updates, shelf query, guarded navigation, voice pomodoro validation/state, timeout, voice music/radio/podcast/audiobook handover, in-session search, battery/weather status, AIHOT news, QQ/NetEase music routing and 28-tool discovery PASS");
+    puts("Device control: saved settings, profile/settings updates, guarded navigation, voice pomodoro validation/state, timeout, NetEase-only music/radio handover, in-session search, battery/weather status and reduced-tool discovery PASS");
 }

@@ -1,4 +1,4 @@
-// Xiaozhi MCP tools for AIHOT AI news (self.news.*).
+// AIHOT MCP interface. This playstyle exposes no self.news.* tools.
 #pragma once
 
 #include <cstddef>

@@ -46,13 +46,11 @@ void response_sent(uint64_t token, bool sent);
 void cancel_session();
 size_t tool_count();
 const char *tool_schema(size_t index);
-// "打开音乐" and unnamed music requests: the most recently used music app,
-// or the other one while that is disabled.
+// "打开音乐" and unnamed music requests: this playstyle only ships NetEase.
+// The `qq_last` hint is kept in the signature for existing call sites and tests.
 passport_app_id_t default_music_app();
-inline passport_app_id_t pick_music_app(bool qq_last, uint32_t disabled_mask) {
-    const passport_app_id_t last = qq_last ? APP_ID_QQ_MUSIC : APP_ID_NETEASE;
-    const passport_app_id_t other = qq_last ? APP_ID_NETEASE : APP_ID_QQ_MUSIC;
-    return (disabled_mask & (1u << last)) && !(disabled_mask & (1u << other)) ? other : last;
+inline passport_app_id_t pick_music_app(bool, uint32_t disabled_mask) {
+    return (disabled_mask & (1u << APP_ID_NETEASE)) ? APP_ID_COUNT : APP_ID_NETEASE;
 }
 // Returns an MCP result object, or empty for a tool owned by another module.
 std::string call(const char *name, const cJSON *arguments, uint64_t token);

@@ -85,7 +85,7 @@ int main(){
   s_active_id.store(static_cast<passport_app_id_t>(id));
   s_screen_on.store(true);assert(!app_registry_background_idle());
   s_screen_on.store(false);
-  const bool streaming=id==APP_ID_RADIO||id==APP_ID_PODCAST||id==APP_ID_AUDIOBOOK||id==APP_ID_NETEASE||id==APP_ID_QQ_MUSIC||id==APP_ID_VOICE||id==APP_ID_XIAOZHI||id==APP_ID_MUSE;
+  const bool streaming=id==APP_ID_RADIO||id==APP_ID_NETEASE||id==APP_ID_VOICE||id==APP_ID_XIAOZHI||id==APP_ID_MUSE;
   assert(app_registry_background_idle()==!streaming);
  }
  s_active_id.store(APP_ID_LAUNCHER);s_screen_on.store(true);
@@ -227,7 +227,11 @@ int main(){
  // All registered pages, including hidden setup and launcher. Double must
  // never forward a click to a confirmation dialog or toggle Xiaozhi twice.
  for(int id=0;id<APP_ID_COUNT;++id){
-  app_registry_switch_to(static_cast<passport_app_id_t>(id));
+  const auto target=static_cast<passport_app_id_t>(id);
+  const bool registered=id==APP_ID_HOME||id==APP_ID_LAUNCHER||id==APP_ID_WIFI||
+      app_registry_get_by_id(target)!=nullptr;
+  app_registry_switch_to(target);
+  if(!registered){assert(app_registry_get_active()!=target);continue;}
   const int a=starts,b=stops,c=keys,requests=conversation_requests;
   app_registry_dispatch_key(BSP_BTN_OK,BTN_EVT_DOUBLE,600);
   assert(app_registry_get_active()==APP_ID_XIAOZHI&&keys==c);
@@ -460,22 +464,26 @@ int main(){
  assert(!app_registry_set_enabled(APP_ID_REMINDERS,true));
  app_registry_switch_to(APP_ID_SOUND_JUMP);assert(app_registry_get_active()==APP_ID_SOUND_JUMP);
 
- assert(!app_registry_request_music("http://test/media/example", "song", "", 125));
- assert(qq_track_staged);
- app_registry_process_pending_switch();
- assert(app_registry_get_active()==APP_ID_QQ_MUSIC);
+ // QQ Music, Podcast, Audiobook and Tetris are no longer registered.
+ assert(app_registry_get_by_id(APP_ID_QQ_MUSIC)==nullptr);
+ assert(app_registry_get_by_id(APP_ID_PODCAST)==nullptr);
+ assert(app_registry_get_by_id(APP_ID_AUDIOBOOK)==nullptr);
+ assert(app_registry_get_by_id(APP_ID_TETRIS)==nullptr);
+ assert(!strcmp(app_registry_request_music("http://test/media/example", "song", "", 125), "app_disabled"));
+ assert(!qq_track_staged);
+ assert(!app_registry_request_remote_switch(APP_ID_QQ_MUSIC));
  const int prior_music_starts = starts;
  assert(!app_registry_request_music(nullptr, nullptr, nullptr, 0));
  app_registry_process_pending_switch();
- assert(!qq_track_staged && starts == prior_music_starts + 1 && app_registry_get_active() == APP_ID_NETEASE);
+ assert(starts == prior_music_starts + 1 && app_registry_get_active() == APP_ID_NETEASE);
  static_assert(APP_ID_NETEASE==13 && APP_ID_QQ_MUSIC==18);
- assert(heavy_app(APP_ID_QQ_MUSIC) && heap_need(APP_ID_QQ_MUSIC).free==48*1024);
- assert(needs_clean_launch(APP_ID_QQ_MUSIC,24*1024-1,100000));
- assert(needs_clean_launch(APP_ID_QQ_MUSIC,40000,48*1024-1));
+ assert(heavy_app(APP_ID_NETEASE) && heap_need(APP_ID_NETEASE).free==48*1024);
+ assert(needs_clean_launch(APP_ID_NETEASE,24*1024-1,100000));
+ assert(needs_clean_launch(APP_ID_NETEASE,40000,48*1024-1));
  const int restarts_before_music=mock_restarts;
  const auto screens_before_music=mock_screens.size();
  for(int i=0;i<200;++i){
-  const auto dest=i%2?APP_ID_NETEASE:APP_ID_QQ_MUSIC;
+  const auto dest=i%2?APP_ID_NETEASE:APP_ID_RADIO;
   const int before=starts;
   mock_ready=false;
   assert(app_registry_request_remote_switch(dest));
@@ -486,20 +494,21 @@ int main(){
   assert(starts==before+1 && app_registry_get_active()==dest && mock_screens.size()==screens_before_music);
   assert(mock_restarts==restarts_before_music);
  }
- assert(!app_registry_set_enabled(APP_ID_QQ_MUSIC,false));
- assert(!app_registry_switch_pending() && app_registry_get_active()==APP_ID_NETEASE);
+ assert(app_registry_get_active()==APP_ID_NETEASE);
+ assert(!strcmp(app_registry_set_enabled(APP_ID_QQ_MUSIC,false),"unsupported_app"));
+ assert(!strcmp(app_registry_set_enabled(APP_ID_PODCAST,true),"unsupported_app"));
+ assert(app_registry_get_active()==APP_ID_NETEASE);
  assert(!strcmp(app_registry_request_music("http://test/media/example","song","",125),"app_disabled"));
  assert(!app_registry_set_enabled(APP_ID_NETEASE,false));
  app_registry_process_pending_switch();
- assert(app_registry_get_active()==APP_ID_HOME && app_registry_get_count()==original_count-2);
- assert(!app_registry_set_enabled(APP_ID_QQ_MUSIC,true));
+ assert(app_registry_get_active()==APP_ID_HOME && app_registry_get_count()==original_count-1);
+ assert(!app_registry_set_enabled(APP_ID_NETEASE,true));
  s_disabled=0;load_app_preferences();
- assert(!strcmp(app_registry_request_music(nullptr,nullptr,nullptr,0),"app_disabled"));
- assert(app_registry_request_remote_switch(APP_ID_QQ_MUSIC));app_registry_process_pending_switch();
- assert(app_registry_get_active()==APP_ID_QQ_MUSIC);
- assert(!app_registry_set_enabled(APP_ID_QQ_MUSIC,false));app_registry_process_pending_switch();
- assert(app_registry_get_active()==APP_ID_HOME);
- puts("Music: 200 deferred switches, independent visibility and low heap guards PASS");
+ assert(!app_registry_request_music(nullptr,nullptr,nullptr,0));
+ app_registry_process_pending_switch();
+ assert(app_registry_get_active()==APP_ID_NETEASE);
+ assert(!app_registry_request_remote_switch(APP_ID_TETRIS));
+ puts("Music: NetEase-only routing, removed apps rejected, 200 deferred switches and low heap guards PASS");
  mock_active=nullptr;for(auto *p:mock_screens)delete p;mock_screens.clear();
  delete s_switch_mutex;delete s_display_awake_lock;
  puts("Registry: pending worker gate, feedback ownership, single click, wake gesture, latest target and screen lifecycle, clean launch PASS");

@@ -37,21 +37,17 @@ static const char *TAG = "app_registry";
 
 // 外部 App 实例前向声明
 extern const passport_app_t g_radio_app;
-extern const passport_app_t g_podcast_app;
-extern const passport_app_t g_audiobook_app;
 extern const passport_app_t g_voice_app;
 extern const passport_app_t g_xiaozhi_app;
 extern const passport_app_t g_wifi_app;
 extern const passport_app_t g_settings_app;
 extern const passport_app_t g_home_app;
 extern const passport_app_t g_game_app;
-extern const passport_app_t g_tetris_app;
 extern const passport_app_t g_stopwatch_app;
 extern const passport_app_t g_sound_jump_app;
 extern const passport_app_t g_muse_app;
 extern const passport_app_t g_pomodoro_app;
 extern const passport_app_t g_netease_app;
-extern const passport_app_t g_qq_music_app;
 extern const passport_app_t g_reminders_app;
 extern const passport_app_t g_lists_app;
 
@@ -61,20 +57,18 @@ namespace {
 // 首页(APP_ID_HOME)**不在这里** —— 它是底座而非一张卡,改由
 // app_registry_get_by_id() 单独寻址,这样 switch_to(APP_ID_HOME) 才不会找不到而黑屏。
 // AI设备(AI设备/Codex 陪伴精灵)已于 2026-09-12 移除,见 docs/app-review-2026-09-12.md。
+// 当前玩法只保留小智与日常工具：QQ音乐、播客、听书、俄罗斯方块不再入册。
+// 对应源码仍参与编译（与网易云/电台共用底层），因此 enum 与 NVS 位保持原值。
 const passport_app_t *s_apps[] = {
     &g_xiaozhi_app,
     &g_radio_app,
     &g_netease_app,
-    &g_qq_music_app,
-    &g_podcast_app,
-    &g_audiobook_app,
     &g_voice_app,
     &g_muse_app,
     &g_pomodoro_app,
     &g_stopwatch_app,
     &g_reminders_app,
     &g_lists_app,
-    &g_tetris_app,
     &g_game_app,
     &g_sound_jump_app,
     &g_settings_app,   // 设置放最后(应用惯用收尾位置)
@@ -89,7 +83,7 @@ bool disabled(passport_app_id_t id) {
 
 bool feedback_allowed(passport_app_id_t id) {
     return id == APP_ID_HOME || id == APP_ID_LAUNCHER || id == APP_ID_SETTINGS ||
-           id == APP_ID_WIFI || id == APP_ID_STOPWATCH || id == APP_ID_POMODORO || id == APP_ID_TETRIS || id == APP_ID_REMINDERS || id == APP_ID_LISTS;
+           id == APP_ID_WIFI || id == APP_ID_STOPWATCH || id == APP_ID_POMODORO || id == APP_ID_REMINDERS || id == APP_ID_LISTS;
 }
 std::atomic<passport_app_id_t> s_active_id{APP_ID_LAUNCHER};
 std::atomic<passport_app_id_t> s_setup_back_target{APP_ID_HOME};
@@ -122,9 +116,6 @@ struct SwitchGuard {
 WifiPowerSaveLevel power_save_level_for(passport_app_id_t id) {
     switch (id) {
         case APP_ID_RADIO:
-        case APP_ID_PODCAST:
-        case APP_ID_AUDIOBOOK:
-        case APP_ID_QQ_MUSIC:
         case APP_ID_NETEASE:
         case APP_ID_VOICE:
         case APP_ID_XIAOZHI:
@@ -162,11 +153,8 @@ struct HeapNeed {
 constexpr size_t kTlsRxRecordBytes = CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN + 1024;
 HeapNeed heap_need(passport_app_id_t id) {
     switch (id) {
-        case APP_ID_PODCAST:
-        case APP_ID_AUDIOBOOK:
-        case APP_ID_RADIO: return {24 * 1024, 48 * 1024};
+        case APP_ID_RADIO:
         // Same MP3 decoder as Radio; logged-in requests add TLS only while it is closed.
-        case APP_ID_QQ_MUSIC:
         case APP_ID_NETEASE: return {24 * 1024, 48 * 1024};
         case APP_ID_XIAOZHI: return {16 * 1024, 64 * 1024};
         case APP_ID_MUSE: return {12 * 1024 + kTlsRxRecordBytes, 44 * 1024 + kTlsRxRecordBytes};
@@ -182,8 +170,8 @@ bool s_heap_strained = false;
 bool s_fresh_heap = false;
 
 bool heavy_app(passport_app_id_t id) {
-    return id == APP_ID_RADIO || id == APP_ID_PODCAST || id == APP_ID_AUDIOBOOK ||
-           id == APP_ID_NETEASE || id == APP_ID_QQ_MUSIC || id == APP_ID_XIAOZHI || id == APP_ID_MUSE;
+    return id == APP_ID_RADIO || id == APP_ID_NETEASE ||
+           id == APP_ID_XIAOZHI || id == APP_ID_MUSE;
 }
 
 // 在旧应用 stop() 之后调用:此时测到的才是新应用可用的堆。
@@ -596,24 +584,26 @@ static bool prepare_remote_navigation() {
 
 bool app_registry_request_remote_switch(passport_app_id_t id) {
     SwitchGuard guard;
-    if (!guard.try_take(0) || disabled(id) || !prepare_remote_navigation()) return false;
+    // Removed apps (QQ Music / Podcast / Audiobook / Tetris) are rejected here
+    // instead of being accepted and then dropped by switch_to().
+    if (!guard.try_take(0) || disabled(id) ||
+        (id != APP_ID_LAUNCHER && app_registry_get_by_id(id) == nullptr) ||
+        !prepare_remote_navigation()) return false;
     if (s_active_id != id) s_pending_target = id;
     return true;
 }
 
 const char *app_registry_request_music(const char *media_url, const char *title,
                                       const char *artist, int duration_seconds) {
+    (void)title; (void)artist; (void)duration_seconds;
     SwitchGuard guard;
     if (!guard.try_take(0)) return "busy";
-    const auto target = media_url ? APP_ID_QQ_MUSIC : APP_ID_NETEASE;
-    if (disabled(target)) return "app_disabled";
+    // QQ Music is not part of this playstyle; only NetEase can be opened.
+    if (media_url) return "app_disabled";
+    if (disabled(APP_ID_NETEASE)) return "app_disabled";
     if (!prepare_remote_navigation()) return "busy";
-    if (media_url) {
-        if (!netease::request_qq_track(media_url, title, artist, duration_seconds)) return "track_unavailable";
-    } else {
-        netease::clear_qq_track();
-    }
-    s_pending_target = target;
+    netease::clear_qq_track();
+    s_pending_target = APP_ID_NETEASE;
     return nullptr;
 }
 

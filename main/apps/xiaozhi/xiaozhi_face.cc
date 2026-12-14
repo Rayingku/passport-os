@@ -1,5 +1,5 @@
-// Xiaozhi companion face. Geometry is in the 124x112 (big) and 26x20 (mini)
-// host boxes; every shape follows the pose's head bob.
+// Xiaozhi companion portrait. Geometry is in the 124x112 (big) and 26x20
+// (mini) host boxes; the head bobs while the shoulders stay planted.
 #include "apps/xiaozhi/xiaozhi_face.h"
 
 #include <cstring>
@@ -134,24 +134,30 @@ Look look_for(const Pose &p) {
 
 int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-// ---- big face --------------------------------------------------------------
+// ---- portrait -------------------------------------------------------------
 
 constexpr int kCx = 62;
-constexpr int kEyeY = 52, kEyeLx = 47, kEyeRx = 77;
-constexpr int kMouthY = 70;
+constexpr int kEyeY = 49, kEyeLx = 52, kEyeRx = 72;
+constexpr int kMouthY = 67;
+
+uint32_t skin_of(const Palette &c) { return c.skin ? c.skin : c.shell; }
+uint32_t hair_of(const Palette &c) { return c.hair ? c.hair : c.edge; }
+uint32_t cloth_of(const Palette &c) { return c.cloth ? c.cloth : c.shell; }
 
 void open_eye(Pen &pen, int cx, int cy, int w, int h, uint8_t open, const Palette &c) {
     const int eh = h * open / 100 < 3 ? 3 : h * open / 100;
     const int x = cx - w / 2, y = cy - eh / 2;
-    pen.rect(x, y, w, eh, c.eye, (w < eh ? w : eh) / 2);
+    // Dark lash/iris around a themed pupil keeps the eyes visible on warm skin.
+    pen.rect(x, y, w, eh, hair_of(c), (w < eh ? w : eh) / 2);
+    if (eh >= 9) pen.rect(cx - 2, y + eh / 2 - 3, 4, 6, c.eye, 2);
     if (eh >= 12) {
-        pen.rect(x + w - 8, y + 3, 5, 6, c.glint, 3);
-        pen.rect(x + 3, y + eh - 7, 3, 3, c.glint, 2, LV_OPA_60);
+        pen.rect(x + w - 7, y + 3, 4, 5, c.glint, 2);
+        pen.rect(x + 3, y + eh - 6, 3, 3, c.glint, 2, LV_OPA_60);
     }
 }
 
 void happy_eye(Pen &pen, int cx, int cy, const Palette &c) {
-    pen.arc(cx, cy + 6, 9, 4, 200, 340, c.eye);
+    pen.arc(cx, cy + 5, 8, 4, 200, 340, hair_of(c));
 }
 
 void heart(Pen &pen, int cx, int cy, int s, uint32_t color, uint32_t glint) {
@@ -162,17 +168,56 @@ void heart(Pen &pen, int cx, int cy, int s, uint32_t color, uint32_t glint) {
     pen.rect(cx - 8, cy - 7, 3, 3, glint, 2);
 }
 
-// Eyelid wedge in the visor colour: sad lowers the outer corner, angry the inner.
-void lid(Pen &pen, int cx, int cy, bool lower_left, const Palette &c) {
-    const int x0 = cx - 11, x1 = cx + 11, y0 = cy - 14, drop = cy - 1;
-    pen.tri(x0, y0, x1, y0, lower_left ? x0 : x1, drop, c.screen);
+// Eyelid wedge in the skin colour: sad lowers the outer corner, angry the inner.
+void lid(Pen &pen, int cx, int cy, bool lower_left, uint32_t cover) {
+    const int x0 = cx - 10, x1 = cx + 10, y0 = cy - 12, drop = cy - 1;
+    pen.tri(x0, y0, x1, y0, lower_left ? x0 : x1, drop, cover);
+}
+
+void draw_brows(Pen &pen, const Look &look, int lx, int rx, int ly, const Palette &c) {
+    const uint32_t color = hair_of(c);
+    const int y = ly - 13, w = 8;
+    switch (look.eyes) {
+    case Eyes::Happy:
+    case Eyes::Wink:
+    case Eyes::Heart:
+        pen.line(lx - w, y + 2, lx + w - 2, y, 2, color);
+        pen.line(rx - w + 2, y, rx + w, y + 2, 2, color);
+        break;
+    case Eyes::Sad:
+        // Inner ends lift; the outer corners drop.
+        pen.line(lx - w, y + 2, lx + w - 2, y - 1, 2, color);
+        pen.line(rx - w + 2, y - 1, rx + w, y + 2, 2, color);
+        break;
+    case Eyes::Angry:
+        pen.line(lx - w, y - 1, lx + w - 2, y + 2, 2, color);
+        pen.line(rx - w + 2, y + 2, rx + w, y - 1, 2, color);
+        break;
+    case Eyes::Round:
+        pen.line(lx - w, y - 2, lx + w - 2, y - 2, 2, color);
+        pen.line(rx - w + 2, y - 2, rx + w, y - 2, 2, color);
+        break;
+    case Eyes::Sleepy:
+        pen.line(lx - w, y + 2, lx + w - 2, y + 2, 2, color);
+        pen.line(rx - w + 2, y + 2, rx + w, y + 2, 2, color);
+        break;
+    case Eyes::Squint:
+        pen.line(lx - w, y - 1, lx + w - 2, y + 1, 2, color);
+        pen.line(rx - w + 2, y - 3, rx + w, y - 3, 2, color);
+        break;
+    default:
+        pen.line(lx - w, y + 1, lx + w - 2, y, 2, color);
+        pen.line(rx - w + 2, y, rx + w, y + 1, 2, color);
+        break;
+    }
 }
 
 void draw_eyes(Pen &pen, const Pose &p, const Look &look, int bob, const Palette &c) {
     const bool listening = p.activity == Activity::Listening;
-    const int w = listening ? 18 : 16, h = listening ? 25 : 22;
+    const int w = listening ? 16 : 14, h = listening ? 22 : 20;
     const int ly = kEyeY + bob + p.gaze_y;
     const int lx = kEyeLx + p.gaze_x, rx = kEyeRx + p.gaze_x;
+    draw_brows(pen, look, lx, rx, ly, c);
     switch (look.eyes) {
     case Eyes::Open:
         open_eye(pen, lx, ly, w, h, p.open, c);
@@ -183,12 +228,12 @@ void draw_eyes(Pen &pen, const Pose &p, const Look &look, int bob, const Palette
         happy_eye(pen, rx, ly, c);
         break;
     case Eyes::Closed:
-        pen.arc(lx, ly - 5, 8, 3, 25, 155, c.eye);
-        pen.arc(rx, ly - 5, 8, 3, 25, 155, c.eye);
+        pen.arc(lx, ly - 4, 7, 3, 25, 155, hair_of(c));
+        pen.arc(rx, ly - 4, 7, 3, 25, 155, hair_of(c));
         break;
     case Eyes::Round:
-        open_eye(pen, lx, ly, 21, 21, p.open, c);
-        open_eye(pen, rx, ly, 21, 21, p.open, c);
+        open_eye(pen, lx, ly, 18, 19, p.open, c);
+        open_eye(pen, rx, ly, 18, 19, p.open, c);
         break;
     case Eyes::Heart: {
         const int s = (p.phase & 7) < 2 ? 1 : 0;  // heartbeat
@@ -201,79 +246,116 @@ void draw_eyes(Pen &pen, const Pose &p, const Look &look, int bob, const Palette
         const bool sad = look.eyes == Eyes::Sad;
         open_eye(pen, lx, ly, w, h, p.open, c);
         open_eye(pen, rx, ly, w, h, p.open, c);
-        lid(pen, lx, ly, sad, c);
-        lid(pen, rx, ly, !sad, c);
+        lid(pen, lx, ly, sad, skin_of(c));
+        lid(pen, rx, ly, !sad, skin_of(c));
         break;
     }
     case Eyes::Sleepy:
         open_eye(pen, lx, ly, w, h, p.open, c);
         open_eye(pen, rx, ly, w, h, p.open, c);
-        pen.rect(lx - 10, ly - 13, 20, 14, c.screen);
-        pen.rect(rx - 10, ly - 13, 20, 14, c.screen);
-        pen.rect(lx - 9, ly, 18, 2, c.eye, 1);
-        pen.rect(rx - 9, ly, 18, 2, c.eye, 1);
+        pen.rect(lx - 9, ly - 11, 18, 12, skin_of(c));
+        pen.rect(rx - 9, ly - 11, 18, 12, skin_of(c));
+        pen.rect(lx - 8, ly, 16, 2, hair_of(c), 1);
+        pen.rect(rx - 8, ly, 16, 2, hair_of(c), 1);
         break;
     case Eyes::Wink:
         open_eye(pen, lx, ly, w, h, p.open, c);
         happy_eye(pen, rx, ly, c);
         break;
     case Eyes::Shades:
-        pen.rect(lx - 13, ly - 8, 26, 16, c.eye, 6);
-        pen.rect(rx - 13, ly - 8, 26, 16, c.eye, 6);
-        pen.rect(lx + 10, ly - 6, rx - lx - 20, 3, c.eye);
-        pen.line(lx + 2, ly - 4, lx + 7, ly - 4, 2, c.glint, LV_OPA_80);
-        pen.line(rx + 2, ly - 4, rx + 7, ly - 4, 2, c.glint, LV_OPA_80);
+        pen.rect(lx - 12, ly - 7, 24, 14, hair_of(c), 5);
+        pen.rect(rx - 12, ly - 7, 24, 14, hair_of(c), 5);
+        pen.rect(lx + 9, ly - 5, rx - lx - 18, 3, hair_of(c));
+        pen.line(lx + 2, ly - 3, lx + 6, ly - 3, 2, c.glint, LV_OPA_80);
+        pen.line(rx + 2, ly - 3, rx + 6, ly - 3, 2, c.glint, LV_OPA_80);
         break;
     case Eyes::Squint:
         open_eye(pen, lx, ly, w, h, p.open, c);
-        open_eye(pen, rx + 1, ly + 3, 14, 10, 100, c);
-        pen.rect(rx - 9, ly - 8, 18, 3, c.eye, 1);  // raised brow
+        open_eye(pen, rx + 1, ly + 3, 12, 9, 100, c);
         break;
     }
     if (look.tears) {
         const int fall = (p.phase & 7) * 2;
-        pen.rect(lx - 9, ly + 8 + fall, 5, 7, c.tear, 3);
-        pen.rect(rx + 4, ly + 8 + ((fall + 6) & 15), 5, 7, c.tear, 3);
+        pen.rect(lx - 8, ly + 8 + fall, 4, 6, c.tear, 2);
+        pen.rect(rx + 4, ly + 8 + ((fall + 6) & 15), 4, 6, c.tear, 2);
     }
 }
 
 void draw_mouth(Pen &pen, const Pose &p, const Look &look, int bob, const Palette &c) {
-    const int mx = kCx + p.gaze_x / 2 + (p.activity == Activity::Thinking ? 6 : 0);
+    const int mx = kCx + p.gaze_x / 2 + (p.activity == Activity::Thinking ? 4 : 0);
     const int my = kMouthY + bob + (p.gaze_y > 0 ? 1 : 0);
     switch (look.mouth) {
-    case Mouth::Smile: pen.arc(mx, my - 6, 7, 3, 25, 155, c.eye); break;
-    case Mouth::Grin:  pen.arc(mx, my - 8, 9, 3, 15, 165, c.eye); break;
+    case Mouth::Smile: pen.arc(mx, my - 6, 6, 3, 25, 155, c.eye); break;
+    case Mouth::Grin:  pen.arc(mx, my - 7, 8, 3, 15, 165, c.eye); break;
     case Mouth::Laugh: {
-        const int h = 9 + (p.mouth > 4 ? 2 : 0);
-        pen.rect(mx - 9, my - 3, 18, h, c.eye, 6);
-        pen.rect(mx - 9, my - 3, 18, 4, c.eye, 1);
-        pen.rect(mx - 5, my + h - 7, 10, 4, c.blush, 2);
+        const int h = 8 + (p.mouth > 4 ? 2 : 0);
+        pen.rect(mx - 8, my - 3, 16, h, c.eye, 5);
+        pen.rect(mx - 8, my - 3, 16, 3, c.eye, 1);
+        pen.rect(mx - 4, my + h - 6, 8, 3, c.blush, 2);
         break;
     }
     case Mouth::Talk: {
         // Open mouth: lip ring, dark cavity, tongue once it is wide enough.
-        const int h = clamp(p.mouth, 2, 11), w = 12 + h / 2;
+        const int h = clamp(p.mouth, 2, 9), w = 10 + h / 2;
         const int x = mx - w / 2, y = my - h / 2;
         pen.rect(x, y, w, h, c.eye, (h < w ? h : w) / 2);
         if (h >= 6) {
             pen.rect(x + 2, y + 2, w - 4, h - 4, c.screen, (h - 4) / 2);
-            pen.rect(x + 4, y + h - 5, w - 8, 3, c.blush, 2);
+            pen.rect(x + 3, y + h - 4, w - 6, 2, c.blush, 1);
         }
         break;
     }
     case Mouth::O: {
-        const int grow = p.activity == Activity::Listening ? ((p.phase >> 2) & 1) : 2;
-        pen.ring(mx - 4 - grow, my - 5 - grow, 8 + 2 * grow, 10 + 2 * grow, c.eye, 5 + grow, 3);
+        const int grow = p.activity == Activity::Listening ? ((p.phase >> 2) & 1) : 1;
+        pen.ring(mx - 3 - grow, my - 4 - grow, 6 + 2 * grow, 8 + 2 * grow, c.eye, 4 + grow, 2);
         break;
     }
-    case Mouth::Flat:  pen.rect(mx - 6, my - 1, 12, 3, c.eye, 1); break;
-    case Mouth::Frown: pen.arc(mx, my + 7, 7, 3, 205, 335, c.eye); break;
-    case Mouth::Smirk: pen.arc(mx + 2, my - 6, 7, 3, 15, 95, c.eye); break;
+    case Mouth::Flat:  pen.rect(mx - 5, my - 1, 10, 2, c.eye, 1); break;
+    case Mouth::Frown: pen.arc(mx, my + 6, 6, 2, 205, 335, c.eye); break;
+    case Mouth::Smirk: pen.arc(mx + 2, my - 6, 6, 3, 15, 95, c.eye); break;
     case Mouth::Wavy:
-        for (int i = 0; i < 4; ++i) pen.line(mx - 8 + i * 4, my - (i & 1 ? -1 : 1), mx - 4 + i * 4, my + (i & 1 ? -1 : 1), 2, c.eye);
+        for (int i = 0; i < 4; ++i) pen.line(mx - 7 + i * 4, my - (i & 1 ? -1 : 1), mx - 3 + i * 4, my + (i & 1 ? -1 : 1), 2, c.eye);
         break;
-    case Mouth::Tiny:  pen.rect(mx - 3, my - 1, 6, 3, c.eye, 1); break;
+    case Mouth::Tiny:  pen.rect(mx - 3, my - 1, 6, 2, c.eye, 1); break;
     }
+}
+
+void draw_bust(Pen &pen, const Palette &c) {
+    pen.panel(18, 76, 88, 36, cloth_of(c), c.edge, 14, 2);
+    pen.line(50, 78, 60, 92, 2, c.edge);
+    pen.line(74, 78, 64, 92, 2, c.edge);
+}
+
+void draw_head(Pen &pen, const Pose &p, const Look &look, int b, const Palette &c) {
+    const uint32_t skin = skin_of(c), hair = hair_of(c);
+    // Shoulders are fixed; the head and its neck bob together.
+    pen.rect(30, 6 + b, 64, 70, hair, 26);         // back hair stops at the jaw
+    pen.rect(55, 66 + b, 14, 14, skin, 4);          // neck, mostly under the collar
+    pen.rect(57, 68 + b, 10, 2, hair, 1, LV_OPA_40);
+    pen.rect(36, 14 + b, 52, 58, skin, 22);        // face
+    pen.rect(32, 6 + b, 60, 24, hair, 12);         // fringe
+    pen.rect(31, 22 + b, 10, 34, hair, 5);         // side locks
+    pen.rect(83, 22 + b, 10, 34, hair, 5);
+    pen.line(62, 7 + b, 65, 1 + b, 2, hair);       // cowlick
+    pen.line(65, 1 + b, 69, 3 + b, 2, hair);
+
+    // Headset band and cups keep the assistant identity.
+    pen.arc(kCx, 40 + b, 35, 3, 200, 340, c.edge);
+    pen.rect(20, 38 + b, 13, 24, c.edge, 6);
+    pen.rect(24, 43 + b, 5, 14, c.eye, 3);
+    pen.rect(89, 38 + b, 13, 24, c.edge, 6);
+    pen.rect(93, 43 + b, 5, 14, c.eye, 3);
+    pen.line(92, 58 + b, 77, 67 + b, 2, c.edge);
+    pen.rect(73, 66 + b, 4, 4, c.eye, 2);
+
+    draw_eyes(pen, p, look, b, c);
+    if (look.blush) {
+        const lv_opa_t opa = look.blush > 1 ? LV_OPA_90 : LV_OPA_50;
+        pen.rect(42, 60 + b, 10, 5, c.blush, 3, opa);
+        pen.rect(72, 60 + b, 10, 5, c.blush, 3, opa);
+    }
+    pen.rect(61, 59 + b, 2, 3, c.edge, 1, LV_OPA_60);  // nose
+    draw_mouth(pen, p, look, b, c);
 }
 
 void draw_letter_z(Pen &pen, int x, int y, int s, uint32_t color, lv_opa_t opa) {
@@ -285,46 +367,36 @@ void draw_letter_z(Pen &pen, int x, int y, int s, uint32_t color, lv_opa_t opa) 
 void draw_extras(Pen &pen, const Pose &p, int bob, const Palette &c) {
     switch (p.activity) {
     case Activity::Listening: {
-        // Sound ripples beside the ears, stepping outward.
+        // Sound ripples beside the headset cups, stepping outward.
         const int step = (p.phase >> 1) % 3;
         for (int i = 0; i < 3; ++i) {
             const lv_opa_t opa = i == step ? LV_OPA_COVER : LV_OPA_30;
-            const int r = 53 + i * 4;
-            pen.arc(kCx, 55 + bob, r, 2, 346, 14, c.tear, opa);
-            pen.arc(kCx, 55 + bob, r, 2, 166, 194, c.tear, opa);
+            const int r = 47 + i * 4;
+            pen.arc(kCx, 50 + bob, r, 2, 346, 14, c.tear, opa);
+            pen.arc(kCx, 50 + bob, r, 2, 166, 194, c.tear, opa);
         }
         break;
     }
     case Activity::Thinking: {
         const int shown = (p.phase >> 2) & 3;
-        if (shown > 0) pen.rect(94, 15, 5, 5, c.warn, 3);
-        if (shown > 1) pen.rect(101, 8, 7, 7, c.warn, 4);
-        if (shown > 2) pen.rect(110, 1, 10, 10, c.warn, 5);
+        if (shown > 0) pen.rect(98, 14, 5, 5, c.warn, 3);
+        if (shown > 1) pen.rect(105, 7, 7, 7, c.warn, 4);
+        if (shown > 2) pen.rect(113, 0, 10, 10, c.warn, 5);
         break;
     }
     case Activity::Offline: {
         const int rise = p.phase >> 2;
-        draw_letter_z(pen, 92, 14 - rise, 6, c.edge, LV_OPA_COVER);
-        draw_letter_z(pen, 103, 6 - rise / 2, 8, c.edge, rise > 2 ? LV_OPA_50 : LV_OPA_COVER);
+        draw_letter_z(pen, 97, 14 - rise, 6, c.edge, LV_OPA_COVER);
+        draw_letter_z(pen, 107, 6 - rise / 2, 8, c.edge, rise > 2 ? LV_OPA_50 : LV_OPA_COVER);
         break;
     }
     case Activity::Error: {
         const int slide = (p.phase & 7) / 2;
-        pen.tri(100, 23 + slide + bob, 96, 31 + slide + bob, 104, 31 + slide + bob, c.tear);
-        pen.rect(96, 27 + slide + bob, 9, 9, c.tear, 5);
+        pen.tri(108, 24 + slide + bob, 104, 32 + slide + bob, 112, 32 + slide + bob, c.tear);
+        pen.rect(104, 28 + slide + bob, 9, 9, c.tear, 5);
         break;
     }
     default: break;
-    }
-}
-
-uint32_t antenna_color(const Pose &p, const Palette &c) {
-    switch (p.activity) {
-    case Activity::Listening: return c.tear;
-    case Activity::Thinking:
-    case Activity::Connecting: return (p.phase & 2) ? c.warn : c.edge;
-    case Activity::Offline: return c.edge;
-    default: return c.eye;
     }
 }
 
@@ -450,88 +522,77 @@ void draw_big(lv_layer_t *layer, const lv_area_t &area, const Pose &p, const Pal
     const Look look = look_for(p);
     const int b = p.bob;
 
-    // A compact amplitude history lives below the floating head. Silent columns
-    // rest as quiet dots; it fits the existing host without stealing text space.
+    draw_bust(pen, c);
+    draw_head(pen, p, look, b, c);
+    draw_extras(pen, p, b, c);
+
+    // A compact amplitude history sits on the chest. Silent columns rest as
+    // quiet dots; it fits the existing host without stealing text space.
     for (int i = 0; i < kWaveBars; ++i) {
         const int height = 2 + (p.bars[i] * 12 + 50) / 100;
         const uint32_t active_col = (i % 3 == 1 && c.wave_mid) ? c.wave_mid
                                   : (i % 3 == 2 && c.wave_alt) ? c.wave_alt : c.eye;
-        pen.rect(kCx - 38 + i * 6, 103 - height / 2, 4, height,
+        pen.rect(kCx - 38 + i * 6, 104 - height / 2, 4, height,
                  p.bars[i] ? active_col : c.edge, 2, p.bars[i] ? LV_OPA_COVER : LV_OPA_50);
     }
-
-    // Antenna, then ears, so the head overlaps their roots.
-    pen.rect(kCx - 2, 9 + b, 4, 12, c.edge, 2);
-    const uint32_t tip = antenna_color(p, c);
-    if (p.activity == Activity::Listening || (p.phase & 2)) pen.rect(kCx - 8, 1 + b, 16, 16, tip, 8, LV_OPA_30);
-    pen.rect(kCx - 5, 4 + b, 10, 10, tip, 5);
-    const uint32_t ear = p.activity == Activity::Listening ? c.tear : c.edge;
-    pen.rect(7, 42 + b, 12, 26, ear, 5);
-    pen.rect(105, 42 + b, 12, 26, ear, 5);
-
-    pen.panel(14, 18 + b, 96, 74, c.shell, c.edge, 24, 2);
-    pen.rect(24, 28 + b, 76, 54, c.screen, 17);
-
-    if (look.blush) {
-        const lv_opa_t opa = look.blush > 1 ? LV_OPA_90 : LV_OPA_50;
-        pen.rect(28, 67 + b, 12, 6, c.blush, 3, opa);
-        pen.rect(84, 67 + b, 12, 6, c.blush, 3, opa);
-    }
-    draw_eyes(pen, p, look, b, c);
-    draw_mouth(pen, p, look, b, c);
-    draw_extras(pen, p, b, c);
 }
 
 void draw_mini(lv_layer_t *layer, const lv_area_t &area, const Pose &p, const Palette &c, uint32_t frame) {
     Pen pen{layer, area.x1, area.y1};
     const Look look = look_for(p);
+    const uint32_t skin = skin_of(c), hair = hair_of(c);
     pen.panel(0, 0, kMiniW, kMiniH, c.screen, frame, 7, 2);
+    pen.rect(4, 15, 18, 5, cloth_of(c), 2);   // shoulders
+    pen.rect(5, 3, 16, 14, hair, 7);          // hair
+    pen.rect(8, 6, 10, 10, skin, 4);          // face
+    pen.rect(7, 3, 12, 4, hair, 2);           // fringe
+    pen.rect(5, 10, 2, 4, c.eye, 1);          // headset cup
     const int gx = p.gaze_x / 2, gy = p.gaze_y / 3;
-    const int lx = 9 + gx, rx = 17 + gx, ey = 8 + gy;
+    const int lx = 11 + gx, rx = 16 + gx, ey = 10 + gy;
     switch (look.eyes) {
     case Eyes::Happy:
-        pen.arc(lx, ey + 3, 3, 2, 200, 340, c.eye);
-        pen.arc(rx, ey + 3, 3, 2, 200, 340, c.eye);
+        pen.arc(lx, ey + 2, 2, 2, 200, 340, hair);
+        pen.arc(rx, ey + 2, 2, 2, 200, 340, hair);
         break;
     case Eyes::Closed:
     case Eyes::Sleepy:
-        pen.rect(lx - 2, ey + 1, 5, 2, c.eye, 1);
-        pen.rect(rx - 2, ey + 1, 5, 2, c.eye, 1);
+        pen.rect(lx - 1, ey + 1, 3, 1, hair);
+        pen.rect(rx - 1, ey + 1, 3, 1, hair);
         break;
     case Eyes::Heart:
-        pen.rect(lx - 2, ey - 2, 5, 5, c.blush, 2);
-        pen.rect(rx - 2, ey - 2, 5, 5, c.blush, 2);
+        pen.rect(lx - 1, ey - 1, 3, 3, c.blush, 1);
+        pen.rect(rx - 1, ey - 1, 3, 3, c.blush, 1);
         break;
     case Eyes::Shades:
-        pen.rect(lx - 3, ey - 2, rx - lx + 7, 4, c.eye, 1);
+        pen.rect(lx - 2, ey - 1, rx - lx + 5, 3, hair, 1);
         break;
     case Eyes::Wink:
-        pen.rect(lx - 1, ey - 3, 3, 6, c.eye, 1);
-        pen.arc(rx, ey + 3, 3, 2, 200, 340, c.eye);
+        pen.rect(lx - 1, ey - 2, 2, 4, hair, 1);
+        pen.arc(rx, ey + 2, 2, 2, 200, 340, hair);
         break;
     default: {
-        const int h = clamp(6 * p.open / 100, 1, 6) + (look.eyes == Eyes::Round ? 1 : 0);
-        const int w = look.eyes == Eyes::Round ? 4 : 3;
-        pen.rect(lx - w / 2, ey - h / 2, w, h, c.eye, 1);
-        pen.rect(rx - w / 2, ey - h / 2, w, h, c.eye, 1);
+        const int h = clamp(4 * p.open / 100, 1, 4) + (look.eyes == Eyes::Round ? 1 : 0);
+        const int w = look.eyes == Eyes::Round ? 3 : 2;
+        pen.rect(lx - w / 2, ey - h / 2, w, h, hair, 1);
+        pen.rect(rx - w / 2, ey - h / 2, w, h, hair, 1);
         break;
     }
     }
     const int mx = 13 + gx;
     if (look.mouth == Mouth::Talk || look.mouth == Mouth::Laugh) {
         const int h = clamp(p.mouth / 3 + 1, 1, 3);
-        pen.rect(mx - 2, 14 - h / 2, 5, h, c.eye, 1);
+        pen.rect(mx - 2, 14 - h / 2, 4, h, c.eye, 1);
     } else if (look.mouth == Mouth::O) {
-        pen.rect(mx - 1, 13, 3, 3, c.eye, 1);
+        pen.rect(mx - 1, 13, 2, 2, c.eye, 1);
     } else if (look.mouth == Mouth::Frown) {
-        pen.rect(mx - 2, 14, 5, 1, c.eye);
+        pen.rect(mx - 2, 14, 4, 1, c.eye);
         pen.rect(mx - 3, 15, 1, 1, c.eye);
-        pen.rect(mx + 3, 15, 1, 1, c.eye);
+        pen.rect(mx + 2, 15, 1, 1, c.eye);
     } else {
-        pen.rect(mx - 2, 14, 5, 1, c.eye);
+        pen.rect(mx - 2, 14, 4, 1, c.eye);
         if (look.mouth == Mouth::Smile || look.mouth == Mouth::Grin) {
             pen.rect(mx - 3, 13, 1, 1, c.eye);
-            pen.rect(mx + 3, 13, 1, 1, c.eye);
+            pen.rect(mx + 2, 13, 1, 1, c.eye);
         }
     }
 }
