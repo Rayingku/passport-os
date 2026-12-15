@@ -48,6 +48,7 @@ bool AudioService::StartPlayback() {is_playing_=true;return true;}
 void AudioService::StopPlayback() {is_playing_=false;}
 void AudioService::AbortPlayback() {is_playing_=false;}
 bool AudioService::PopEncodedFrame(uint8_t *,size_t,size_t *) {return false;}
+bool AudioService::HasPendingEncoded() const {return false;}
 bool AudioService::HasPendingPlayback() const {return false;}
 void AudioService::SetPlaybackSampleRate(int) {}
 OtaOutcome ota_fetch_config() {OtaOutcome r;r.result=OtaResult::Ok;r.url="wss://mock";return r;}
