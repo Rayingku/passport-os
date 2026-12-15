@@ -973,7 +973,11 @@ void control_task(void *arg) {
         // 不让工具描述与麦克风上行抢 TCP 发送窗口。
         const int audio_sent = drain_audio_tx();
         if (audio_sent > 0) did_work = true;
-        if ((audio_sent == 0 || proto().GetState() != State::Listening) && proto().ProcessMcp())
+        // Never start a (blocking) MCP reply while encoded frames are still
+        // queued: drain them first, otherwise the ring backs up behind it.
+        const bool audio_pending = xiaozhi::AudioService::GetInstance().HasPendingEncoded();
+        if (!audio_pending && (audio_sent == 0 || proto().GetState() != State::Listening) &&
+            proto().ProcessMcp())
             did_work = true;
 
         tick();

@@ -179,10 +179,12 @@ private:
     uint8_t *play_ring_buf_{nullptr};
     Ring play_ring_{};
 
-    // ~8 Opus frames (242 B + header each, ≈0.5 s): a short uplink stall while
-    // tools/list replies share the socket no longer drops speech. +1.5 KB,
-    // allocated after hello and freed at disconnect (session-only).
-    static constexpr size_t kTxRingCap = 2048;
+    // 24 Opus frames (242 B + header each, ≈1.45 s): a second-long uplink stall
+    // (TCP window full / Wi-Fi retransmit while tools/list replies share the
+    // socket) now backs up in the ring instead of dropping speech. Frames only
+    // arrive every 60 ms, so the old 8-frame ring lost audio on any stall over
+    // ~0.5 s. +4 KB, allocated after hello and freed at disconnect (session-only).
+    static constexpr size_t kTxRingCap = 6144;
     uint8_t *tx_ring_buf_{nullptr};
     Ring tx_ring_{};
 };
